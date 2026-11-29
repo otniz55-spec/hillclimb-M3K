@@ -28,22 +28,27 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/cross
-          key: mipsel-toolchain-v1
+          key: mipsel-toolchain-v2
 
       - name: Build MIPS cross-compiler (long the first time, cached after)
         if: steps.cache-tc.outputs.cache-hit != 'true'
         run: |
           cd rockbox/tools
+          # le serveur mirrors.kernel.org ne repond pas depuis GitHub : on utilise le serveur officiel GNU
+          sed -i 's#mirrors\.kernel\.org/gnu#ftp.gnu.org/gnu#g' rockboxdev.sh
+          grep -n "https\?://" rockboxdev.sh | head -20 || true
           export MAKEFLAGS=-j$(nproc)
-          set +e
-          # RBDEV_TARGET=i -> MIPS little endian (FiiO M3K)
-          RBDEV_TARGET=i RBDEV_PREFIX=$HOME/cross ./rockboxdev.sh < /dev/null > $HOME/tc.log 2>&1
-          code=$?
-          set -e
-          tail -n 5 $HOME/tc.log
-          if [ "$code" -ne 0 ]; then
+          for try in 1 2 3; do
+            echo "=== attempt $try ==="
+            rm -rf $HOME/rbdev-build
+            RBDEV_TARGET=i RBDEV_PREFIX=$HOME/cross RBDEV_BUILD=$HOME/rbdev-build \
+              ./rockboxdev.sh < /dev/null > $HOME/tc.log 2>&1 || true
+            if [ -x $HOME/cross/bin/mipsel-elf-gcc ]; then break; fi
+            tail -n 8 $HOME/tc.log
+          done
+          if [ ! -x $HOME/cross/bin/mipsel-elf-gcc ]; then
             {
-              echo "### Toolchain build FAILED (exit code $code)"
+              echo "### Toolchain build FAILED"
               echo "#### First 30 lines"
               echo '```'
               head -n 30 $HOME/tc.log
@@ -53,7 +58,7 @@ jobs:
               tail -n 80 $HOME/tc.log
               echo '```'
             } >> $GITHUB_STEP_SUMMARY
-            exit $code
+            exit 1
           fi
 
       - name: Check the compiler
