@@ -1064,7 +1064,6 @@ jobs:
               camx = 100 - LW / 3;
               camy = (Y[0] >> FP) - LH * 55 / 100;
 
-              rb->backlight_ignore_timeout();
               next = *rb->current_tick;
 
               while (1) {
@@ -1115,7 +1114,6 @@ jobs:
                   else next = now;
               }
 
-              rb->backlight_use_settings();
 
               /* bilan de la partie */
               dist = dist_m();
