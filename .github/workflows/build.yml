@@ -20,8 +20,19 @@ jobs:
             m4 patch gettext rsync gawk perl python3 libusb-1.0-0-dev unzip \
             pkg-config
 
-      - name: Get Rockbox source
-        run: git clone --depth 1 https://github.com/Rockbox/rockbox.git
+      - name: Get Rockbox source (version matching your player, plugin API 281)
+        run: |
+          git clone https://github.com/Rockbox/rockbox.git
+          cd rockbox
+          WANT=281
+          NEXT=$((WANT+1))
+          # dernier etat du code qui avait l'API $WANT = juste avant le commit qui l'a passee a $NEXT
+          c=$(git log -S"#define PLUGIN_API_VERSION $NEXT" --format=%H -- apps/plugin.h | tail -n 1)
+          echo "commit qui passe l'API a $NEXT : $c"
+          if [ -z "$c" ]; then echo "ERREUR: version d'API introuvable"; exit 1; fi
+          git checkout "$c~1"
+          grep -n "define PLUGIN_API_VERSION" apps/plugin.h
+          grep -q "define PLUGIN_API_VERSION $WANT" apps/plugin.h || { echo "ERREUR: mauvaise version d'API"; exit 1; }
 
       - name: Cache MIPS toolchain
         id: cache-tc
