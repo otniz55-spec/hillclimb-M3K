@@ -14,7 +14,7 @@
 #include "plugin.h"
 
 #define SAVE_FILE ROCKBOX_DIR "/hillclimb.cfg"
-#define MAGIC     0x48433035
+#define MAGIC     0x48433036
 
 #define FP     8
 #define ONE    (1 << FP)
@@ -22,45 +22,56 @@
 #define TMASK  (TN - 1)
 #define TSTEP  8
 
-#define NV     5
-#define NM     5
+#define NV     10
+#define NM     10
 #define NUP    5
-#define NA     16
+#define NA     20
 #define MAXUP  6
 #define NACT   6
 #define GOAL   1500
 
 enum { A_GAS, A_BRAKE, A_LBACK, A_LFWD, A_PAUSE, A_RESTART };
 enum { O_PORT, O_LEFT, O_RIGHT };
+enum { K_MEADOW, K_DESERT, K_ARCTIC, K_MOON, K_VOLCANO, K_JUNGLE, K_CITY, K_CANDY, K_BEACH, K_MARS };
 
 /* ------------------------------------------------------------------ */
 /*  Donnees                                                            */
 /* ------------------------------------------------------------------ */
 struct veh {
     const char *name;
-    int price, bl, wr, eng, vmax, fuel, air, base, headv;
+    int price, bl, wr, eng, vmax, fuel, air, base, headv, spr;
     int c1[3], c2[3];
 };
 static const struct veh VH[NV] = {
-    /* nom       prix  bl wr eng vm fuel air base head   couleur 1        couleur 2 */
-    { "JEEP",       0, 30,  8, 30, 6, 100, 5,  40, 16, {222, 48, 40}, {250,200, 60} },
-    { "MOTO",     800, 26,  7, 34, 7,  90, 8,  60, 17, { 40,130,230}, {240,240,240} },
-    { "TRUCK",   2500, 36, 10, 42, 5, 140, 3,  80, 19, { 50,150, 70}, {230,230,230} },
-    { "BUGGY",   5000, 30,  9, 38, 7, 110, 7, 100, 17, {250,190, 30}, { 40, 40, 40} },
-    { "MONSTER", 9000, 40, 13, 48, 7, 160, 4, 130, 22, {140, 50,200}, {250,120, 30} }
+    /* nom        prix  bl wr eng vm fuel air base head spr   couleur 1         couleur 2 */
+    { "JEEP",        0, 30,  8, 30, 6, 100, 5,  40, 16, 40, {222, 48, 40}, {250,200, 60} },
+    { "MOTO",      800, 26,  7, 34, 7,  90, 8,  60, 17, 30, { 40,130,230}, {240,240,240} },
+    { "TRUCK",    2500, 36, 10, 42, 5, 140, 3,  80, 19, 25, { 50,150, 70}, {230,230,230} },
+    { "BUGGY",    5000, 30,  9, 38, 7, 110, 7, 100, 17, 60, {250,190, 30}, { 40, 40, 40} },
+    { "MONSTER",  9000, 40, 13, 48, 7, 160, 4, 130, 22, 75, {140, 50,200}, {250,120, 30} },
+    { "HOTROD",  14000, 32,  9, 44, 8, 105, 5, 150, 15, 35, {230, 60, 20}, {255,210, 60} },
+    { "RALLY",   20000, 30,  8, 46, 8, 120, 6, 170, 16, 50, { 30, 90,200}, {245,245,250} },
+    { "TANK",    28000, 38, 11, 54, 5, 200, 2, 200, 20, 10, { 80,110, 64}, { 50, 64, 44} },
+    { "ROVER",   40000, 34, 10, 40, 6, 160, 8, 230, 18, 80, {236,236,244}, {240,190, 60} },
+    { "SUPERCAR",60000, 34,  8, 60, 9, 120, 6, 260, 14, 30, { 20,210,230}, {240, 50,180} }
 };
 
 struct map {
     const char *name;
-    int price, grav, grip, hill;
+    int price, grav, grip, hill, kind;
     int sk1[3], sk2[3], top[3], dirt[3], dirt2[3], far[3], near[3];
 };
 static const struct map MP[NM] = {
-    { "MEADOW",     0, 30, 100,  6, { 70,150,230}, {190,230,255}, { 84,190, 70}, {130, 86, 48}, { 96, 62, 34}, {150,185,220}, {110,160,130} },
-    { "DESERT",  1500, 30,  92,  8, {240,150, 80}, {255,225,160}, {236,200,110}, {205,140, 70}, {160,100, 50}, {225,160,110}, {200,120, 80} },
-    { "ARCTIC",  4000, 30,  65,  8, {120,170,220}, {225,240,255}, {250,252,255}, {150,190,225}, {110,150,195}, {170,200,230}, {210,225,245} },
-    { "MOON",    8000, 17, 100,  9, {  5,  5, 20}, { 30, 30, 60}, {190,190,200}, {120,120,130}, { 80, 80, 92}, { 60, 60, 85}, { 90, 90,110} },
-    { "VOLCANO",15000, 36,  85, 11, { 50, 10, 10}, {200, 70, 30}, { 70, 55, 50}, { 50, 38, 36}, { 30, 22, 22}, {110, 40, 30}, { 70, 28, 24} }
+    { "MEADOW",     0, 30, 100,  6, K_MEADOW,  { 70,150,230}, {190,230,255}, { 84,190, 70}, {130, 86, 48}, { 96, 62, 34}, {150,185,220}, {110,160,130} },
+    { "BEACH",   1500, 30,  92,  6, K_BEACH,   { 50,170,240}, {200,240,255}, {246,224,150}, {226,192,112}, {190,152, 84}, {120,190,230}, {236,210,140} },
+    { "DESERT",  3500, 30,  92,  8, K_DESERT,  {240,150, 80}, {255,225,160}, {236,200,110}, {205,140, 70}, {160,100, 50}, {225,160,110}, {200,120, 80} },
+    { "JUNGLE",  6000, 30,  80,  8, K_JUNGLE,  { 30,110,100}, {140,205,165}, { 70,170, 55}, {112, 72, 42}, { 72, 46, 28}, { 30,100, 80}, { 24, 78, 52} },
+    { "ARCTIC",  9000, 30,  65,  8, K_ARCTIC,  {120,170,220}, {225,240,255}, {250,252,255}, {150,190,225}, {110,150,195}, {170,200,230}, {210,225,245} },
+    { "CITY",   13000, 30, 100,  7, K_CITY,    { 18,  8, 48}, {130, 44,120}, {120,120,140}, { 58, 58, 72}, { 36, 36, 50}, { 40, 24, 80}, { 26, 16, 56} },
+    { "MARS",   18000, 22,  90,  9, K_MARS,    {120, 48, 36}, {232,150,104}, {200,104, 66}, {156, 74, 46}, {104, 48, 30}, {176, 80, 52}, {132, 56, 38} },
+    { "MOON",   24000, 17, 100,  9, K_MOON,    {  5,  5, 20}, { 30, 30, 60}, {190,190,200}, {120,120,130}, { 80, 80, 92}, { 60, 60, 85}, { 90, 90,110} },
+    { "CANDY",  32000, 26,  72,  8, K_CANDY,   {255,150,205}, {200,235,255}, {255,240,250}, {236,128,176}, {196, 86,146}, {255,175,215}, {170,232,212} },
+    { "VOLCANO",45000, 36,  85, 11, K_VOLCANO, { 50, 10, 10}, {200, 70, 30}, { 70, 55, 50}, { 50, 38, 36}, { 30, 22, 22}, {110, 40, 30}, { 70, 28, 24} }
 };
 
 static const char *UNAME[NUP] = { "ENGINE", "TIRES", "FUEL TANK", "AIR CONTROL", "MAGNET" };
@@ -82,7 +93,11 @@ static const struct ach AC[NA] = {
     { "MAX UPGRADE",     "MAX OUT ONE UPGRADE",          500 },
     { "10 WHEELIES",     "10 WHEELIES IN TOTAL",         300 },
     { "5 S AIR",         "5 SECONDS IN THE AIR",         400 },
-    { "LEGEND",          "3 STARS ON EVERY MAP",        5000 }
+    { "LEGEND",          "3 STARS ON EVERY MAP",        8000 },
+    { "COLLECTOR",       "OWN 6 VEHICLES",              1500 },
+    { "WORLD TOUR",      "500 M ON 5 DIFFERENT MAPS",   2500 },
+    { "BOUNCY",          "5 BIG BOUNCES IN ONE RUN",     300 },
+    { "QUAD FLIP",       "4 FLIPS IN ONE JUMP",         1500 }
 };
 
 static const int MSTONE[] = { 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 7500, 10000 };
@@ -105,7 +120,7 @@ struct save {
     int up[NV][NUP];
     int best[NM];
     int stars[NM];
-    int tot_dist, tot_back, tot_front, tot_wheel, tot_coins, runs, best_air, best_flips;
+    int tot_dist, tot_back, tot_front, tot_wheel, tot_coins, runs, best_air, best_flips, best_bounce;
 };
 static struct save sv;
 
@@ -121,29 +136,92 @@ static void defaults(void)
     for (i = 0; i < NV; i++) for (j = 0; j < NUP; j++) sv.up[i][j] = 0;
     for (i = 0; i < NM; i++) { sv.best[i] = 0; sv.stars[i] = 0; }
     sv.tot_dist = sv.tot_back = sv.tot_front = sv.tot_wheel = 0;
-    sv.tot_coins = sv.runs = sv.best_air = sv.best_flips = 0;
+    sv.tot_coins = sv.runs = sv.best_air = sv.best_flips = sv.best_bounce = 0;
+}
+
+/* Sauvegarde robuste : on ecrit, on RELIT et on compare ; si ca echoue on essaie la racine. */
+#define SAVE_FILE2 "/hillclimb.sav"
+enum { SV_NEW, SV_LOADED, SV_BADFILE };
+static int save_state;       /* ce qui s'est passe au chargement */
+static int save_ok;          /* 1 si la derniere ecriture a ete verifiee */
+static int save_where;       /* 0 aucun, 1 /.rockbox, 2 racine */
+static int save_err;         /* dernier code d'erreur (0 = aucune) */
+static struct save sv_tmp;
+
+static int same_bytes(const void *a, const void *b, int n)
+{
+    const unsigned char *x = (const unsigned char *)a, *y = (const unsigned char *)b;
+    int i;
+    for (i = 0; i < n; i++) if (x[i] != y[i]) return 0;
+    return 1;
+}
+
+static int write_file(const char *path)
+{
+    int fd, n;
+    fd = rb->open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0) return -1;
+    n = (int)rb->write(fd, &sv, sizeof(sv));
+    rb->close(fd);
+    if (n != (int)sizeof(sv)) return -2;
+    fd = rb->open(path, O_RDONLY);                       /* verification : on relit */
+    if (fd < 0) return -3;
+    n = (int)rb->read(fd, &sv_tmp, sizeof(sv_tmp));
+    rb->close(fd);
+    if (n != (int)sizeof(sv_tmp)) return -4;
+    if (!same_bytes(&sv, &sv_tmp, (int)sizeof(sv))) return -5;
+    return 0;
 }
 
 static void save_cfg(void)
 {
-    int fd = rb->open(SAVE_FILE, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd >= 0) { rb->write(fd, &sv, sizeof(sv)); rb->close(fd); }
+    int r = write_file(SAVE_FILE);
+    if (r == 0) { save_ok = 1; save_where = 1; save_err = 0; return; }
+    save_err = -r;
+    r = write_file(SAVE_FILE2);
+    if (r == 0) { save_ok = 1; save_where = 2; return; }
+    save_ok = 0; save_where = 0; save_err = save_err * 10 - r;
+}
+
+static int valid_save(const struct save *t)
+{
+    return t->magic == MAGIC && t->veh >= 0 && t->veh < NV && t->map >= 0 && t->map < NM
+        && t->orient >= 0 && t->orient <= 2 && t->gfx >= 0 && t->gfx <= 2
+        && t->assist >= 0 && t->assist <= 2;
+}
+
+static int read_file(const char *path)
+{
+    int fd, n;
+    fd = rb->open(path, O_RDONLY);
+    if (fd < 0) return 0;                                /* pas de fichier */
+    n = (int)rb->read(fd, &sv_tmp, sizeof(sv_tmp));
+    rb->close(fd);
+    if (n != (int)sizeof(sv_tmp) || !valid_save(&sv_tmp)) return -1;
+    rb->memcpy(&sv, &sv_tmp, sizeof(sv));          /* pas de copie de structure : evite memcpy implicite */
+    return 1;
 }
 
 static void load_cfg(void)
 {
-    int fd;
+    int r;
     defaults();
-    fd = rb->open(SAVE_FILE, O_RDONLY);
-    if (fd >= 0) {
-        if (rb->read(fd, &sv, sizeof(sv)) != (int)sizeof(sv) || sv.magic != MAGIC
-            || sv.veh < 0 || sv.veh >= NV || sv.map < 0 || sv.map >= NM
-            || sv.orient < 0 || sv.orient > 2 || sv.gfx < 0 || sv.gfx > 2
-            || sv.assist < 0 || sv.assist > 2)
-            defaults();
-        rb->close(fd);
+    save_state = SV_NEW; save_ok = 1; save_where = 0; save_err = 0;
+    r = read_file(SAVE_FILE);
+    if (r != 1) {
+        int r2 = read_file(SAVE_FILE2);
+        if (r2 == 1) r = 1; else if (r2 < 0 || r < 0) r = -1; else r = 0;
     }
+    if (r == 1) save_state = SV_LOADED;
+    else if (r < 0) { save_state = SV_BADFILE; defaults(); }
     sv.own_veh |= 1; sv.own_map |= 1;
+}
+
+static int map_of_kind(int kind)
+{
+    int i;
+    for (i = 0; i < NM; i++) if (MP[i].kind == kind) return i;
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -440,6 +518,7 @@ static void btn_name(int code, char *buf, int n)
 /*  Parametres d'une partie (voiture + map + ameliorations)            */
 /* ------------------------------------------------------------------ */
 static int BLv, WRv, GRAVv, ENG, VMAX, GRIP, TQ, MAG, HILL, HEADV, fmaxv;
+static int BOUNCE, SPK, SPD, SPT;      /* rebond (8.8), raideur, amortissement, debattement du ressort */
 
 static void setup_params(void)
 {
@@ -454,6 +533,11 @@ static void setup_params(void)
     fmaxv = (v->fuel + 25 * u[2]) * 256;
     TQ = v->air * 4 + 4 * u[3];
     MAG = 18 + 5 * u[4];
+    BOUNCE = v->spr * 256 / 170;                 /* restitution a l'atterrissage : 0 = sec, ~0.47 = tres rebondissant */
+    BOUNCE = BOUNCE * imin(GRAVv, 30) / 30;      /* en faible gravite un rebond monte tres haut : on l'adoucit */
+    SPK = 30;                                    /* ressort de caisse : raideur */
+    SPD = 6 + (100 - v->spr) / 8;                /* amortissement (voiture souple = oscille plus) */
+    SPT = 3 + v->wr / 4;                         /* debattement max en pixels (vers le haut) */
 }
 
 /* ------------------------------------------------------------------ */
@@ -580,6 +664,8 @@ static void parts_clear(void)
 /* ------------------------------------------------------------------ */
 static int X[2], Y[2], PX[2], PY[2], CON[2];
 static int WANG[2], WSPIN[2];
+static int SPZ[2], SPV[2], PVX[2], PVY[2];       /* ressorts de caisse (1/256 px) et vitesses precedentes */
+static int run_bounces;
 static int fuel, maxpx, camx, camy, paused;
 static unsigned seedh;
 static int taken[32], ntaken;
@@ -656,14 +742,23 @@ static void constrain(void)
 
 static void collide(void)
 {
-    int k, s, g, rv, vx;
+    int k, s, g, rv, vx, vy, vt, vn, nv;
     for (k = 0; k < 2; k++) {
         g = ground_at(X[k], &s);
         rv = (WRv << FP) + ((WRv << FP) * ((s * s) >> FP)) / 512;
         if (Y[k] + rv >= g) {
-            vx = X[k] - PX[k];
+            vx = X[k] - PX[k]; vy = Y[k] - PY[k];
+            vt = (vx * s) >> FP;                 /* vitesse verticale qui suit la pente */
+            vn = vy - vt;                        /* > 0 : on s'enfonce dans le sol */
             Y[k] = g - rv;
-            PY[k] = Y[k] - ((vx * s) >> FP);
+            if (vn > (ONE * 3 / 4) && BOUNCE > 0) {            /* RESSORT : on rebondit */
+                nv = vt - vn * BOUNCE / ONE;
+                PY[k] = Y[k] - nv;
+                if (vn > 2 * ONE) {
+                    run_bounces++;
+                    if (sv.gfx) spawn(X[k] >> FP, (Y[k] >> FP) + WRv, -(vx >> 6), -2, 10, 210, 205, 190, 3);
+                }
+            } else if (vn > 0) PY[k] = Y[k] - vt;               /* pose sans rebond */
             CON[k] = 1;
         } else if (Y[k] + rv + ONE >= g) CON[k] = 1;       /* pose a moins d'un pixel : au sol */
         else CON[k] = 0;
@@ -740,6 +835,16 @@ static void physics(int gas, int brake, int tilt)
         WSPIN[k] = clampi(WSPIN[k], -12000, 12000);
         WANG[k] = (WANG[k] + WSPIN[k]) & 0xFFFF;
     }
+    for (k = 0; k < 2; k++) {                             /* ressort de caisse (la caisse a de l'inertie) */
+        int dvx = (X[k] - PX[k]) - PVX[k], dvy = (Y[k] - PY[k]) - PVY[k], an;
+        an = (dvx * pnx + dvy * pny) / ONE;                /* acceleration de la roue le long de la normale */
+        an = clampi(an, -1800, 1800);
+        SPV[k] += -(an * 5) / 2 - ((SPK * SPZ[k]) >> 8) - ((SPD * SPV[k]) >> 6);
+        SPZ[k] += SPV[k] / 4;
+        if (SPZ[k] > (SPT << FP)) { SPZ[k] = SPT << FP; if (SPV[k] > 0) SPV[k] = 0; }
+        if (SPZ[k] < -(SPT << FP) * 2 / 3) { SPZ[k] = -(SPT << FP) * 2 / 3; if (SPV[k] < 0) SPV[k] = 0; }   /* la caisse s'enfonce moins qu'elle ne monte */
+        PVX[k] = X[k] - PX[k]; PVY[k] = Y[k] - PY[k];
+    }
     if ((X[0] >> FP) > maxpx) maxpx = X[0] >> FP;
 }
 
@@ -781,10 +886,28 @@ static int head_crash(void)
 
 /* ------------------------------------------------------------------ */
 /*  Tricks : comptes EN L'AIR des qu'un tour complet est fait          */
+/*  Le tour est mesure PAR RAPPORT A LA PENTE DU SOL : si tu decolles  */
+/*  nez en l'air et atterris sur une descente, ~280 degres suffisent.  */
 /* ------------------------------------------------------------------ */
+static int air_th0;                       /* angle de la voiture au decollage */
+
+/* angle (1/256 rad) d'une pente s en 8.8 : atan approchee, bonne jusqu'a ~60 degres */
+static int ang_of(int s)
+{
+    int a = iabs(s), r;
+    r = a * 256 / (256 + (a * a >> 8) * 28 / 100);
+    return s < 0 ? -r : r;
+}
+
+static int rod_angle(int dx, int dy)
+{
+    if (dx > 32) return ang_of(dy * 256 / dx);
+    return dy > 0 ? 402 : -402;
+}
+
 static void tricks_update(void)
 {
-    int dx = X[1] - X[0], dy = Y[1] - Y[0], cr, dt, inc = 0, n, rw, secs, k;
+    int dx = X[1] - X[0], dy = Y[1] - Y[0], cr, dt, inc = 0, n, rw, secs, k, sl, ex;
     int air = (!CON[0] && !CON[1]);
     char b[32];
     const char *pre;
@@ -795,16 +918,19 @@ static void tricks_update(void)
     }
     pdx = dx; pdy = dy;
     if (air) {
+        if (airfr == 0) air_th0 = rod_angle(dx, dy);
         airfr++; airang += inc;
-        n = (iabs(airang) + 350) / 1608;        /* 1608 = un tour ; compte des ~78 % */
+        ground_at((X[0] + X[1]) / 2, &sl);
+        ex = airang - (ang_of(sl) - air_th0);   /* rotation en plus de celle qu'il faut pour se poser */
+        n = (iabs(ex) + 350) / 1608;            /* 1608 = un tour ; compte des ~78 % */
         while (flipc < n) {
             flipc++;
             rw = 25 * flipc;
             run_trick += rw;
-            if (airang < 0) run_back++; else run_front++;
+            if (ex < 0) run_back++; else run_front++;
             if (flipc > run_maxflip) run_maxflip = flipc;
             pre = flipc == 1 ? "" : flipc == 2 ? "DOUBLE " : flipc == 3 ? "TRIPLE " : "MEGA ";
-            rb->snprintf(b, sizeof(b), "%s%s +%d", pre, airang < 0 ? "BACKFLIP" : "FRONTFLIP", rw);
+            rb->snprintf(b, sizeof(b), "%s%s +%d", pre, ex < 0 ? "BACKFLIP" : "FRONTFLIP", rw);
             notify(b, 0);
             if (sv.gfx) for (k = 0; k < 10; k++)
                 spawn((X[0] + X[1]) / 2 >> FP, (Y[0] + Y[1]) / 2 >> FP,
@@ -900,27 +1026,42 @@ static void stars(int n, int par)
     }
 }
 
+static void palm(int x, int y, int sc, int tr, int tg, int tb, int lr, int lg, int lb)
+{
+    int tx = x + 3 * sc / 10, ty = y - 14 * sc / 10, hx = x + sc / 10, hy = y - 26 * sc / 10;
+    setc(tr, tg, tb);
+    thick_line(x, y, tx, ty, 3); thick_line(tx, ty, hx, hy, 3);
+    setc(lr, lg, lb);
+    thick_line(hx, hy, hx - 12 * sc / 10, hy + 6 * sc / 10, 3);
+    thick_line(hx, hy, hx - 8 * sc / 10, hy - 4 * sc / 10, 3);
+    thick_line(hx, hy, hx + 1, hy - 8 * sc / 10, 3);
+    thick_line(hx, hy, hx + 10 * sc / 10, hy - 4 * sc / 10, 3);
+    thick_line(hx, hy, hx + 14 * sc / 10, hy + 6 * sc / 10, 3);
+    setc(lr - 25, lg - 25, lb - 25);
+    rect(hx - 1, hy - 1, 4, 4);
+}
+
 static void backdrop(const struct map *m)
 {
-    int mi = (int)(m - MP), i, sx, sy, x0;
+    int kind = m->kind, i, sx, sy, x0, off, bi, x, w, h, layer, base, step, par, wy, wxx, cx, cy;
     HOR = hz_ovr ? hz_ovr : LH * 60 / 100 - (bgy >> 4);
     HOR = clampi(HOR, LH / 5, LH * 85 / 100);
     vgrad(0, 0, LW, LH, m->sk1, m->sk2, sv.gfx ? 16 : 6);
 
-    switch (mi) {
-    case 0:
+    switch (kind) {
+    case K_MEADOW:
         sun(LW * 72 / 100, HOR * 34 / 100, 12);
         if (sv.gfx) clouds(5, 14, HOR / 10, HOR * 30 / 100, 6, 11);
         if (sv.gfx >= 1) ridge(28, HOR + 14, 52, 420, m->far, 6, 0, 0);
         ridge(55, HOR + 34, 40, 270, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
         break;
-    case 1:
+    case K_DESERT:
         sun(LW * 28 / 100, HOR * 46 / 100, 18);
         if (sv.gfx >= 1) clouds(3, 10, HOR / 8, HOR * 20 / 100, 4, 5);
         ridge(30, HOR + 10, 46, 480, m->far, 6, 1, 0);
         ridge(58, HOR + 34, 36, 300, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
         break;
-    case 2:
+    case K_ARCTIC:
         sun(LW * 20 / 100, HOR * 52 / 100, 9);
         if (sv.gfx >= 1) clouds(4, 12, HOR / 12, HOR * 25 / 100, 5, 3);
         ridge(30, HOR + 20, 80, 380, m->far, 6, 0, m->near);
@@ -934,7 +1075,7 @@ static void backdrop(const struct map *m)
             }
         }
         break;
-    case 3:
+    case K_MOON:
         if (sv.gfx) stars(sv.gfx == 2 ? 70 : 30, 6);
         setc(40, 100, 200); disk(LW * 72 / 100, HOR * 36 / 100, 22);      /* la Terre */
         setc(60, 170, 90);  ellipse(LW * 72 / 100 - 6, HOR * 36 / 100 - 4, 9, 6);
@@ -943,7 +1084,7 @@ static void backdrop(const struct map *m)
         ridge(30, HOR + 22, 50, 160, m->far, 4, 0, 0);
         ridge(58, HOR + 40, 34, 120, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
         break;
-    default:
+    case K_VOLCANO:
         x0 = (LW * 60 / 100 - ((bgx * 24) >> 8)) % (LW + 400);
         if (x0 < -200) x0 += LW + 400;
         setc(130, 36, 24);
@@ -964,6 +1105,119 @@ static void backdrop(const struct map *m)
         ridge(36, HOR + 26, 46, 300, m->far, 6, 0, 0);
         ridge(60, HOR + 42, 34, 200, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
         break;
+    case K_JUNGLE:
+        if (sv.gfx >= 1) {                                  /* brume lumineuse */
+            setc(190, 235, 200); ellipse(LW * 65 / 100, HOR * 40 / 100, 46, 14);
+            setc(220, 250, 215); ellipse(LW * 65 / 100, HOR * 40 / 100, 28, 8);
+        }
+        ridge(24, HOR + 12, 60, 320, m->far, 6, 0, 0);
+        if (sv.gfx >= 1)
+            for (i = 0; i < 6; i++) {                       /* grands arbres en silhouette */
+                sx = (i * 97 + 40 - ((bgx * 40) >> 8)) % (LW + 120);
+                if (sx < 0) sx += LW + 120;
+                sx -= 60;
+                setc(18, 70, 44);
+                rect(sx, HOR - 56, 8, 96);
+                disk(sx + 4, HOR - 62, 22); disk(sx - 12, HOR - 50, 16); disk(sx + 20, HOR - 48, 16);
+                setc(30, 100, 60); disk(sx + 2, HOR - 68, 12);
+            }
+        ridge(56, HOR + 36, 40, 220, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
+        if (sv.gfx) {
+            setc(170, 210, 235);
+            for (i = 0; i < 40; i++) {                      /* pluie */
+                sx = ((int)(hsh((unsigned)(i * 5)) % (unsigned)LW) + gt) % LW;
+                sy = ((int)(hsh((unsigned)(i * 11)) % (unsigned)LH) + gt * 8) % LH;
+                rect(sx, sy, 1, 7);
+            }
+        }
+        break;
+    case K_CITY:
+        if (sv.gfx) stars(26, 4);
+        setc(250, 240, 200); disk(LW * 22 / 100, HOR * 30 / 100, 11);            /* lune */
+        setc(235, 222, 180); disk(LW * 22 / 100 + 3, HOR * 30 / 100 - 2, 3);
+        for (layer = 0; layer < 2; layer++) {                                    /* deux rangees d'immeubles */
+            par = layer ? 58 : 28; base = HOR + (layer ? 44 : 22); step = layer ? 18 : 12;
+            off = (bgx * par) >> 8;
+            for (bi = off / step; bi * step - off < LW; bi++) {
+                x = bi * step - off;
+                h = (layer ? 36 : 24) + (int)(hsh((unsigned)(bi + layer * 999)) % (unsigned)(layer ? 72 : 50));
+                setcv(layer ? m->near : m->far);
+                rect(x, base - h, step - 2, h);
+                if (layer && sv.gfx == 2) {                                       /* fenetres allumees */
+                    for (wy = base - h + 5; wy < base - 8; wy += 9)
+                        for (wxx = x + 3; wxx < x + step - 6; wxx += 6) {
+                            w = (int)(hsh((unsigned)(bi * 13 + wy * 7 + wxx)) & 7);
+                            if (w < 3) { if (w == 0) setc(255, 225, 110); else if (w == 1) setc(120, 225, 255); else setc(255, 130, 200); rect(wxx, wy, 3, 4); }
+                        }
+                }
+                if (sv.gfx && (hsh((unsigned)(bi * 31 + 7 + layer)) % 5) == 0) { /* enseigne neon qui clignote */
+                    if (((gt >> 3) + bi) & 1) setc(255, 70, 190); else setc(80, 240, 255);
+                    rect(x + 2, base - h - 5, step - 6, 3);
+                }
+            }
+        }
+        break;
+    case K_CANDY:
+        cx = LW * 74 / 100; cy = HOR * 34 / 100;                                  /* soleil = sucette */
+        setc(255, 255, 255); disk(cx, cy, 21);
+        setc(255, 90, 150);  disk(cx, cy, 17);
+        setc(255, 255, 255); disk(cx, cy, 13);
+        setc(255, 90, 150);  disk(cx, cy, 9);
+        setc(255, 255, 255); disk(cx, cy, 5);
+        if (sv.gfx) clouds(4, 12, HOR / 10, HOR * 25 / 100, 5, 17);
+        ridge(26, HOR + 14, 58, 300, m->far, 6, 0, 0);
+        ridge(55, HOR + 34, 40, 200, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
+        if (sv.gfx) {
+            for (i = 0; i < 16; i++) {                                            /* bulles de bonbon qui montent */
+                sx = (int)(hsh((unsigned)(i * 7)) % (unsigned)LW) + ((tri(gt * 2 + i * 40, 160) - 80) >> 4);
+                sy = LH - ((int)(hsh((unsigned)(i * 13)) % (unsigned)LH) + gt * (1 + i % 3)) % LH;
+                w = 3 + i % 3;
+                if (i % 3 == 0) setc(255, 200, 230); else if (i % 3 == 1) setc(200, 235, 255); else setc(255, 245, 190);
+                disk(sx, sy, w);
+                setc(255, 255, 255); rect(sx - w / 2, sy - w / 2, 1, 1);
+            }
+        }
+        break;
+    case K_BEACH:
+        sun(LW * 70 / 100, HOR * 30 / 100, 13);
+        if (sv.gfx) clouds(3, 10, HOR / 10, HOR * 22 / 100, 5, 9);
+        setc(30, 130, 215); rect(0, HOR - 46, LW, 34);                            /* l'ocean */
+        setc(90, 185, 240); rect(0, HOR - 46, LW, 3);
+        if (sv.gfx)
+            for (sx = 0; sx < LW; sx += 10) {                                    /* vagues */
+                setc(235, 248, 255);
+                rect(sx + ((gt >> 2) + (sx >> 3) * 3) % 10, HOR - 40 + ((sx / 10) & 3) * 7, 6, 1);
+            }
+        ridge(18, HOR - 40, 22, 520, m->far, 8, 0, 0);                            /* ile lointaine */
+        if (sv.gfx)
+            for (i = 0; i < 3; i++) {                                            /* mouettes */
+                sx = (i * 90 + gt / 2) % (LW + 40) - 20;
+                sy = HOR * 20 / 100 + i * 13 + ((tri(gt * 3 + i * 50, 128) - 64) >> 4);
+                setc(255, 255, 255);
+                thick_line(sx, sy, sx + 4, sy + 3, 2); thick_line(sx + 4, sy + 3, sx + 8, sy, 2);
+            }
+        ridge(55, HOR + 34, 30, 240, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
+        break;
+    default:                                                                      /* K_MARS */
+        setc(220, 196, 170); disk(LW * 70 / 100, HOR * 28 / 100, 8);              /* deux lunes */
+        setc(190, 170, 150); disk(LW * 70 / 100 + 3, HOR * 28 / 100 - 2, 3);
+        setc(200, 180, 160); disk(LW * 40 / 100, HOR * 46 / 100, 4);
+        x0 = (LW * 40 / 100 - ((bgx * 18) >> 8)) % (LW + 500);
+        if (x0 < -260) x0 += LW + 500;
+        setcv(m->far);
+        tri3(x0 - 190, HOR + 34, x0 + 190, HOR + 34, x0 - 30, HOR - 34);          /* Olympus Mons */
+        setc(120, 52, 36); rect(x0 - 38, HOR - 34, 30, 2);
+        ridge(36, HOR + 22, 46, 240, m->far, 6, 0, 0);
+        ridge(60, HOR + 40, 32, 180, m->near, sv.gfx == 2 ? 4 : 8, 0, 0);
+        if (sv.gfx) {
+            setc(225, 165, 120);
+            for (i = 0; i < 30; i++) {                                           /* poussiere */
+                sx = ((int)(hsh((unsigned)(i * 5)) % (unsigned)LW) + gt * (2 + i % 3)) % LW;
+                sy = (int)(hsh((unsigned)(i * 11)) % (unsigned)(LH * 8 / 10));
+                rect(sx, sy, 4, 1);
+            }
+        }
+        break;
     }
 }
 
@@ -972,8 +1226,8 @@ static void backdrop(const struct map *m)
 /* ------------------------------------------------------------------ */
 static void draw_terrain(const struct map *m)
 {
-    int mi = (int)(m - MP), step = sv.gfx == 2 ? 2 : (sv.gfx == 1 ? 3 : 4);
-    int sx, wx, g, d2, h, k;
+    int kind = m->kind, step = sv.gfx == 2 ? 2 : (sv.gfx == 1 ? 3 : 4);
+    int sx, wx, g, d2, h, blade;
     for (sx = 0; sx < LW; sx += step) {
         wx = camx + sx;
         g = (ground_at(wx << FP, 0) >> FP) - camy;
@@ -984,41 +1238,48 @@ static void draw_terrain(const struct map *m)
         if (d2 < LH) { setcv(m->dirt2); rect(sx, d2, step, LH - d2); }
         if (sv.gfx == 2) {
             h = (int)hsh((unsigned)(wx >> 2) + 77u);
-            if ((h & 15) == 0) {                              /* cailloux / veines */
-                setc(m->dirt[0] + 28, m->dirt[1] + 28, m->dirt[2] + 28);
+            if ((h & 15) == 0) {                              /* cailloux / veines / pepites */
+                if (kind == K_CANDY) { if ((h >> 4) & 1) setc(250, 250, 250); else setc(120, 66, 34); }
+                else setc(m->dirt[0] + 28, m->dirt[1] + 28, m->dirt[2] + 28);
                 rect(sx, g + 8 + ((h >> 8) & 15), 3, 2);
             }
-            if (mi == 4 && (h & 31) == 5) {                   /* fissures de lave */
+            if (kind == K_VOLCANO && (h & 31) == 5) {         /* fissures de lave */
                 setc(255, 120 + ((gt >> 2) & 3) * 20, 30);
                 rect(sx, g + 6 + ((h >> 8) & 7), 6, 2);
+            }
+            if (kind == K_CITY && (h & 63) == 9) {            /* conduites / neons enterres */
+                if ((gt >> 3) & 1) setc(255, 70, 190); else setc(80, 240, 255);
+                rect(sx, g + 10 + ((h >> 8) & 7), 8, 1);
             }
         }
         setcv(m->top);   rect(sx, g, step, 4);
         setc(m->top[0] + 28, m->top[1] + 28, m->top[2] + 28);
         rect(sx, g, step, 1);
-        if (sv.gfx == 2 && mi <= 2 && (hsh((unsigned)wx) & 7) == 0) {   /* brins d'herbe */
+        if (kind == K_CITY && ((wx >> 3) & 7) < 3) { setc(240, 200, 40); rect(sx, g + 1, step, 1); }   /* ligne jaune */
+        if (kind == K_CANDY) { setc(255, 130, 180); rect(sx, g + 3, step, 1); }                        /* glacage */
+        blade = (kind == K_MEADOW || kind == K_JUNGLE || kind == K_DESERT || kind == K_ARCTIC);
+        if (sv.gfx == 2 && blade && (hsh((unsigned)wx) & 7) == 0) {   /* brins d'herbe */
             setc(m->top[0] - 30, m->top[1] - 20, m->top[2] - 30);
             rect(sx, g - 2, 1, 2);
         }
-        (void)k;
     }
 }
 
 static void decor(const struct map *m, int i, int x, int y)
 {
-    int mi = (int)(m - MP), h = (int)hsh((unsigned)i * 97u + 13u), kind = (h >> 8) & 3, sc;
+    int kind = m->kind, h = (int)hsh((unsigned)i * 97u + 13u), v = (h >> 8) & 3, sc, k;
     sc = 100 + ((h >> 12) & 3) * 15;
-    switch (mi) {
-    case 0:
-        if (kind == 0) {                                      /* arbre */
+    switch (kind) {
+    case K_MEADOW:
+        if (v == 0) {                                         /* arbre */
             setc(110, 70, 36); rect(x - 2, y - 16, 4, 16);
             setc(40, 130, 50); disk(x, y - 24, 9 * sc / 100);
             setc(60, 165, 62); disk(x - 5, y - 20, 6); disk(x + 5, y - 20, 6);
             setc(90, 195, 85); disk(x - 2, y - 27, 4);
-        } else if (kind == 1) {                               /* buisson */
+        } else if (v == 1) {                                  /* buisson */
             setc(45, 140, 55); disk(x - 5, y - 4, 5); disk(x + 5, y - 4, 5);
             setc(65, 170, 70); disk(x, y - 6, 6);
-        } else if (kind == 2) {                               /* fleurs */
+        } else if (v == 2) {                                  /* fleurs */
             setc(60, 160, 60); rect(x - 4, y - 5, 1, 5); rect(x, y - 7, 1, 7); rect(x + 4, y - 4, 1, 4);
             setc(250, 80, 120); rect(x - 5, y - 7, 3, 3);
             setc(250, 220, 60); rect(x - 1, y - 9, 3, 3);
@@ -1028,13 +1289,13 @@ static void decor(const struct map *m, int i, int x, int y)
             setc(165, 165, 172); rrect(x - 5, y - 8, 7, 4, 2);
         }
         break;
-    case 1:
-        if (kind == 0 || kind == 3) {                         /* cactus */
+    case K_DESERT:
+        if (v == 0 || v == 3) {                               /* cactus */
             setc(50, 130, 70); rrect(x - 2, y - 20, 5, 21, 2);
             rrect(x - 8, y - 14, 4, 8, 2); rect(x - 8, y - 8, 7, 3);
             rrect(x + 4, y - 17, 4, 8, 2); rect(x + 2, y - 11, 6, 3);
             setc(90, 175, 100); rect(x - 1, y - 19, 1, 17);
-        } else if (kind == 1) {                               /* rocher */
+        } else if (v == 1) {                                  /* rocher */
             setc(170, 105, 60); rrect(x - 8, y - 9, 16, 10, 4);
             setc(200, 135, 80); rrect(x - 6, y - 9, 8, 4, 2);
         } else {                                              /* buisson sec */
@@ -1042,8 +1303,8 @@ static void decor(const struct map *m, int i, int x, int y)
             thick_line(x, y, x, y - 11, 2);
         }
         break;
-    case 2:
-        if (kind == 0 || kind == 1) {                         /* sapin */
+    case K_ARCTIC:
+        if (v == 0 || v == 1) {                               /* sapin */
             setc(90, 60, 40); rect(x - 2, y - 6, 4, 6);
             setc(40, 110, 80);
             tri3(x - 11, y - 5, x + 11, y - 5, x, y - 22);
@@ -1051,7 +1312,7 @@ static void decor(const struct map *m, int i, int x, int y)
             setc(255, 255, 255);
             tri3(x - 4, y - 25, x + 4, y - 25, x, y - 31);
             tri3(x - 6, y - 14, x + 6, y - 14, x, y - 22);
-        } else if (kind == 2) {                               /* bonhomme de neige */
+        } else if (v == 2) {                                  /* bonhomme de neige */
             setc(250, 252, 255); disk(x, y - 6, 6); disk(x, y - 15, 5);
             setc(20, 20, 30); rect(x - 2, y - 17, 1, 1); rect(x + 1, y - 17, 1, 1);
             setc(250, 130, 30); rect(x, y - 15, 4, 1);
@@ -1060,11 +1321,11 @@ static void decor(const struct map *m, int i, int x, int y)
             setc(220, 245, 255); tri3(x - 1, y, x + 3, y, x + 1, y - 11);
         }
         break;
-    case 3:
-        if (kind == 1) {                                      /* cratere */
+    case K_MOON:
+        if (v == 1) {                                         /* cratere */
             setc(70, 70, 82); ellipse(x, y + 1, 11, 3);
             setc(150, 150, 160); rect(x - 11, y - 1, 22, 1);
-        } else if (kind == 2) {                               /* drapeau */
+        } else if (v == 2) {                                  /* drapeau */
             setc(200, 200, 210); rect(x, y - 24, 2, 24);
             setc(220, 50, 50); rect(x + 2, y - 24, 10, 6);
             setc(250, 250, 250); rect(x + 2, y - 21, 10, 2);
@@ -1073,19 +1334,104 @@ static void decor(const struct map *m, int i, int x, int y)
             setc(95, 95, 108); rrect(x + 2, y - 4, 8, 5, 2);
         }
         break;
-    default:
-        if (kind == 0) {                                      /* flaque de lave */
+    case K_VOLCANO:
+        if (v == 0) {                                         /* flaque de lave */
             setc(255, 110 + ((gt >> 2) & 3) * 25, 30); rrect(x - 12, y - 2, 24, 4, 2);
             setc(255, 220, 90); rect(x - 7, y - 2, 6, 1);
-        } else if (kind == 1) {                               /* arbre mort */
+        } else if (v == 1) {                                  /* arbre mort */
             setc(60, 45, 40); thick_line(x, y, x, y - 18, 3);
             thick_line(x, y - 10, x - 7, y - 18, 2); thick_line(x, y - 13, x + 6, y - 20, 2);
-        } else if (kind == 2) {                               /* pic rocheux */
+        } else if (v == 2) {                                  /* pic rocheux */
             setc(30, 24, 26); tri3(x - 7, y, x + 7, y, x - 1, y - 20);
             setc(60, 40, 38); tri3(x, y, x + 7, y, x + 2, y - 12);
         } else {                                              /* rocher chaud */
             setc(55, 40, 38); rrect(x - 7, y - 8, 14, 9, 4);
             setc(255, 100, 30); rect(x - 3, y - 4, 5, 1);
+        }
+        break;
+    case K_JUNGLE:
+        if (v == 0) palm(x, y, sc, 100, 66, 34, 30, 140, 50);          /* palmier */
+        else if (v == 1) {                                    /* fougere geante */
+            setc(30, 120, 50);
+            for (k = -2; k <= 2; k++) thick_line(x, y, x + k * 5, y - 14 + iabs(k) * 3, 2);
+            setc(70, 170, 70); thick_line(x, y, x, y - 16, 2);
+        } else if (v == 2) {                                  /* champignon */
+            setc(235, 230, 215); rect(x - 2, y - 9, 4, 9);
+            setc(210, 40, 50); rrect(x - 8, y - 17, 16, 9, 4);
+            setc(255, 255, 255); rect(x - 5, y - 15, 3, 3); rect(x + 2, y - 14, 3, 3);
+        } else {                                              /* rocher moussu */
+            setc(110, 112, 118); rrect(x - 8, y - 9, 16, 10, 4);
+            setc(50, 150, 60); rrect(x - 8, y - 9, 16, 4, 2);
+        }
+        break;
+    case K_CITY:
+        if (v == 0) {                                         /* lampadaire */
+            setc(90, 90, 100); rect(x, y - 32, 2, 32); rect(x, y - 32, 8, 2);
+            setc(120, 100, 70); disk(x + 8, y - 31, 6);
+            setc(255, 240, 160); disk(x + 8, y - 31, 3);
+        } else if (v == 1) {                                  /* cone */
+            setc(250, 130, 30); tri3(x - 5, y, x + 5, y, x, y - 14);
+            setc(255, 255, 255); rect(x - 3, y - 7, 6, 2);
+            setc(60, 60, 66); rect(x - 6, y - 1, 12, 2);
+        } else if (v == 2) {                                  /* baril */
+            setc(150, 60, 40); rrect(x - 6, y - 14, 12, 15, 3);
+            setc(100, 40, 28); rect(x - 6, y - 10, 12, 2); rect(x - 6, y - 5, 12, 2);
+        } else {                                              /* enseigne neon */
+            setc(80, 80, 92); rect(x, y - 26, 2, 26);
+            if ((gt >> 3) & 1) setc(255, 70, 190); else setc(80, 240, 255);
+            rrect(x - 10, y - 38, 22, 12, 3);
+            setc(20, 10, 40); rrect(x - 8, y - 36, 18, 8, 2);
+            if ((gt >> 3) & 1) setc(255, 70, 190); else setc(80, 240, 255);
+            rect(x - 5, y - 33, 12, 2);
+        }
+        break;
+    case K_CANDY:
+        if (v == 0) {                                         /* sucette */
+            setc(250, 250, 250); rect(x, y - 20, 2, 20);
+            setc(255, 90, 150); disk(x + 1, y - 27, 9);
+            setc(255, 255, 255); disk(x + 1, y - 27, 6);
+            setc(255, 90, 150); disk(x + 1, y - 27, 3);
+        } else if (v == 1) {                                  /* cupcake */
+            setc(190, 120, 70); tri3(x - 8, y - 9, x + 8, y - 9, x + 5, y); rect(x - 5, y - 4, 10, 4);
+            setc(110, 70, 40); rect(x - 3, y - 7, 1, 7); rect(x + 2, y - 7, 1, 7);
+            setc(255, 150, 200); disk(x, y - 12, 7); disk(x, y - 17, 5);
+            setc(220, 30, 60); disk(x, y - 22, 2);
+        } else if (v == 2) {                                  /* canne a sucre */
+            for (k = 0; k < 4; k++) { if (k & 1) setc(255, 255, 255); else setc(230, 40, 60); thick_line(x, y - k * 5, x, y - (k + 1) * 5, 4); }
+            setc(230, 40, 60); thick_line(x, y - 20, x + 6, y - 24, 4);
+        } else {                                              /* bonbon gelifie */
+            setc(70 + (h & 127), 200 - (h & 63), 90 + ((h >> 4) & 127)); ellipse(x, y - 6, 8, 8);
+            setc(255, 255, 255); rect(x - 4, y - 11, 3, 2);
+        }
+        break;
+    case K_BEACH:
+        if (v == 0) palm(x, y, sc, 150, 110, 60, 40, 170, 70);         /* palmier */
+        else if (v == 1) {                                    /* parasol */
+            setc(235, 235, 240); rect(x, y - 22, 2, 22);
+            setc(230, 50, 60); tri3(x - 14, y - 20, x + 15, y - 20, x + 1, y - 30);
+            setc(255, 255, 255); tri3(x - 5, y - 20, x + 7, y - 20, x + 1, y - 30);
+        } else if (v == 2) {                                  /* chateau de sable */
+            setc(215, 178, 100); rect(x - 9, y - 7, 18, 7); rect(x - 4, y - 14, 8, 7);
+            rect(x - 9, y - 12, 4, 5); rect(x + 5, y - 12, 4, 5);
+            setc(235, 50, 60); rect(x, y - 20, 1, 6); rect(x + 1, y - 20, 4, 3);
+        } else {                                              /* crabe */
+            setc(220, 70, 50); ellipse(x, y - 4, 6, 4);
+            setc(220, 70, 50); rect(x - 9, y - 9, 3, 3); rect(x + 6, y - 9, 3, 3);
+            setc(30, 30, 30); rect(x - 2, y - 9, 1, 2); rect(x + 2, y - 9, 1, 2);
+        }
+        break;
+    default:                                                  /* K_MARS */
+        if (v == 0 || v == 3) {                               /* rochers rouges */
+            setc(150, 66, 44); rrect(x - 8, y - 9, 16, 10, 4);
+            setc(190, 100, 66); rrect(x - 6, y - 9, 8, 4, 2);
+        } else if (v == 1) {                                  /* cratere */
+            setc(110, 48, 32); ellipse(x, y + 1, 12, 3);
+            setc(210, 120, 80); rect(x - 12, y - 1, 24, 1);
+        } else {                                              /* antenne */
+            setc(210, 210, 216); rect(x, y - 24, 2, 24);
+            rect(x - 5, y - 24, 12, 2);
+            if ((gt >> 4) & 1) setc(255, 60, 50); else setc(110, 30, 30);
+            disk(x + 1, y - 27, 2);
         }
         break;
     }
@@ -1214,13 +1560,20 @@ static void ldriver(int hv, const int *helm)
     setc(30, 36, 60);    lrect(0, hv - 1, 3, hv + 1);
 }
 
-static void draw_car(int veh, int rx, int ry, int fx, int fy, int zm, int gas)
+/* zr / zf : debattement des ressorts de caisse (pixels, + = la caisse monte par rapport aux roues) */
+static void draw_car(int veh, int rx, int ry, int fx, int fy, int zm, int gas, int zr, int zf)
 {
     const struct veh *v = &VH[veh];
     int dx = fx - rx, dy = fy - ry, d = isqrt(dx * dx + dy * dy), fl;
+    int ux, uy, nx, ny, bx0, by0, bx1, by1, ddx, ddy, dd;
     if (d <= 0) return;
-    CUX = dx * 256 / d; CUY = dy * 256 / d; CNX = CUY; CNY = -CUX;
-    CMX = (rx + fx) / 2; CMY = (ry + fy) / 2; CZM = zm;
+    ux = dx * 256 / d; uy = dy * 256 / d; nx = uy; ny = -ux;          /* normale "vers le haut" */
+    bx0 = rx + nx * zr / 256; by0 = ry + ny * zr / 256;                /* points d'accroche de la caisse */
+    bx1 = fx + nx * zf / 256; by1 = fy + ny * zf / 256;
+    ddx = bx1 - bx0; ddy = by1 - by0; dd = isqrt(ddx * ddx + ddy * ddy);
+    if (dd <= 0) { ddx = dx; ddy = dy; dd = d; }
+    CUX = ddx * 256 / dd; CUY = ddy * 256 / dd; CNX = CUY; CNY = -CUX;
+    CMX = (bx0 + bx1) / 2; CMY = (by0 + by1) / 2; CZM = zm;
     if (gas) {                                                 /* flamme d'echappement */
         fl = 4 + (gt & 3) * 2;
         setc(255, 150, 40); ltri(-v->bl / 2 - 4, 4, -v->bl / 2 - 4 - fl, 5, -v->bl / 2 - 4, 7);
@@ -1279,7 +1632,7 @@ static void draw_car(int veh, int rx, int ry, int fx, int fy, int zm, int gas)
         lline(-8, 8, -6, 21, 2); lline(-6, 21, 5, 21, 2); lline(5, 21, 10, 9, 2); lline(-1, 21, -1, 14, 1);
         setc(255, 240, 150); lrect(17, 5, 19, 8);
         break;
-    default:                                                   /* MONSTER */
+    case 4:                                                    /* MONSTER */
         setc(170, 172, 182); lline(-20, 0, -16, 11, 3); lline(20, 0, 16, 11, 3);
         setcv(v->c1);        lrect(-25, 10, 25, 18);
         setcs(v->c1, 170);   lrect(-25, 10, 25, 13);
@@ -1289,6 +1642,75 @@ static void draw_car(int veh, int rx, int ry, int fx, int fy, int zm, int gas)
         setcv(v->c2);        lrect(-25, 14, 25, 15); lrect(14, 18, 22, 21);
         setc(255, 240, 150); lrect(24, 13, 27, 17);
         setc(230, 30, 30);   lrect(-27, 13, -25, 16);
+        break;
+    case 5:                                                    /* HOTROD : flammes, gros moteur apparent */
+        setc(40, 40, 46);    lrect(-20, 2, 20, 5);
+        setcv(v->c1);        lquad(-21, 4, -21, 11, 21, 11, 23, 5);
+        setcs(v->c1, 170);   lrect(-21, 4, 22, 6);
+        setcv(v->c2);        ltri(-10, 6, 22, 8, -10, 10);                 /* flammes peintes */
+        setc(255, 245, 160); ltri(-4, 7, 14, 8, -4, 9);
+        setcs(v->c1, 220);   lquad(-8, 11, -5, 17, 3, 17, 6, 11);
+        setc(150, 205, 240); lquad(-6, 12, -4, 16, 2, 16, 4, 12);
+        ldriver(v->headv, v->c2);
+        setc(80, 82, 90);    lrect(7, 11, 16, 15);                         /* bloc moteur */
+        setc(205, 208, 216); lrect(8, 15, 15, 16); lrect(9, 11, 10, 17); lrect(13, 11, 14, 17);
+        setc(205, 208, 216); lline(-14, 6, -22, 10, 2); lline(-12, 6, -20, 11, 2);   /* echappements */
+        setc(255, 240, 150); lrect(22, 6, 24, 9);
+        setc(230, 30, 30);   lrect(-23, 6, -21, 9);
+        break;
+    case 6:                                                    /* RALLY : livree bleue/blanche, aileron */
+        setc(40, 40, 46);    lrect(-18, 2, 18, 5);
+        setcv(v->c1);        lquad(-19, 4, -19, 10, 18, 10, 19, 5);
+        setcv(v->c2);        lrect(-19, 7, 19, 8);
+        setcv(v->c1);        lquad(-11, 10, -8, 18, 5, 18, 9, 10);
+        setc(150, 205, 240); lquad(-9, 11, -7, 16, 3, 16, 6, 11);
+        setcv(v->c2);        lrect(-3, 18, 1, 19);                         /* prise d'air de toit */
+        ldriver(v->headv, v->c2);
+        setc(30, 30, 36);    lrect(-22, 12, -13, 13); lrect(-20, 10, -19, 12); lrect(-15, 10, -14, 12);
+        setcv(v->c2);        ldisk(2, 7, 2);
+        setc(255, 240, 150); lrect(18, 6, 20, 9); lrect(18, 4, 20, 5);
+        setc(230, 30, 30);   lrect(-20, 6, -19, 9);
+        break;
+    case 7:                                                    /* TANK : chenilles, tourelle, canon */
+        setc(34, 34, 38);    lrect(-26, 0, 26, 5);
+        setc(88, 90, 98);    ldisk(-8, 3, 3); ldisk(0, 3, 3); ldisk(8, 3, 3);
+        setcv(v->c1);        lquad(-24, 5, -24, 12, 24, 12, 27, 6);
+        setcs(v->c1, 170);   lrect(-24, 5, 26, 7);
+        setcv(v->c2);        lrect(-24, 9, 24, 10);
+        setcv(v->c1);        lquad(-8, 12, -6, 19, 8, 19, 11, 12);
+        setcv(v->c2);        lrect(-3, 19, 4, 21);
+        ldriver(v->headv, v->c2);
+        setcv(v->c2);        lline(9, 16, 30, 18, 4);                      /* canon */
+        setc(30, 36, 28);    lrect(28, 16, 31, 20);
+        setc(250, 250, 250); ltri(-18, 8, -14, 8, -16, 11);                /* etoile */
+        break;
+    case 8:                                                    /* ROVER lunaire : dome, panneau solaire, antenne */
+        setc(90, 92, 100);   lline(-17, 2, 17, 2, 2);
+        setcv(v->c1);        lrect(-15, 3, 15, 10);
+        setcv(v->c2);        lrect(-15, 6, 15, 8);
+        setc(40, 62, 160);   lquad(-17, 13, -17, 15, 17, 15, 15, 13);     /* panneau solaire */
+        setc(90, 120, 220);  lrect(-12, 13, -11, 15); lrect(-4, 13, -3, 15); lrect(4, 13, 5, 15); lrect(12, 13, 13, 15);
+        setc(150, 152, 160); lrect(-17, 10, -16, 13); lrect(15, 10, 16, 13);
+        setc(190, 215, 240); ldisk(-3, 13, 6);                              /* dome */
+        setc(236, 236, 244); lrect(-9, 10, 3, 11);
+        ldriver(v->headv, v->c2);
+        setc(210, 212, 220); lrect(11, 10, 12, 24); ldisk(11, 25, 3);       /* mat + parabole */
+        if ((gt >> 4) & 1) setc(255, 70, 60); else setc(120, 40, 36);
+        ldisk(11, 29, 1);
+        setc(255, 240, 150); lrect(15, 5, 17, 8);
+        break;
+    default:                                                   /* SUPERCAR : coupe basse, neons */
+        setcv(v->c2);        lrect(-19, 1, 19, 2);                          /* lumiere sous la caisse */
+        setcv(v->c1);        lquad(-20, 3, -20, 8, 16, 9, 22, 4);
+        setcs(v->c1, 170);   lrect(-20, 3, 20, 5);
+        setcv(v->c2);        lrect(-19, 6, 19, 7);                          /* bande neon */
+        setc(150, 205, 240); lquad(-6, 8, 1, 14, 9, 13, 13, 8);
+        ldriver(v->headv, v->c2);
+        setcs(v->c1, 220);   lrect(-4, 13, 8, 14);
+        setcv(v->c2);        lrect(-22, 12, -14, 13); lrect(-20, 8, -19, 12);   /* aileron */
+        setc(250, 250, 250); lrect(19, 6, 23, 8);
+        setc(230, 30, 60);   lrect(-22, 5, -20, 7);
+        setc(40, 40, 46);    lrect(18, 2, 24, 3);                            /* lame avant */
         break;
     }
     draw_wheel(rx, ry, v->wr * zm, WANG[0]);
@@ -1429,7 +1851,7 @@ static void draw_frame(int gas_on, int speed_pct)
         }
 
     draw_car(sv.veh, (X[0] >> FP) - camx, (Y[0] >> FP) - camy,
-             (X[1] >> FP) - camx, (Y[1] >> FP) - camy, 1, gas_on && fuel > 0);
+             (X[1] >> FP) - camx, (Y[1] >> FP) - camy, 1, gas_on && fuel > 0, SPZ[0] >> 8, SPZ[1] >> 8);
     draw_hud(gas_on, speed_pct);
     draw_banner();
 }
@@ -1522,7 +1944,8 @@ static void ui_car(int veh, int cx, int gy, int zm, int spd)
     yr = ui_gh(ugx + xr, gy) - v->wr * zm + 1;
     yf = ui_gh(ugx + xf, gy) - v->wr * zm + 1;
     for (k = 0; k < 2; k++) WANG[k] = (WANG[k] + spd * 10430 / (v->wr * zm)) & 0xFFFF;
-    draw_car(veh, xr, yr, xf, yf, zm, spd > 0);
+    draw_car(veh, xr, yr, xf, yf, zm, spd > 0,
+             SIN64[(gt * 3) & 63] * 2 * zm / 256, SIN64[(gt * 3 + 9) & 63] * 2 * zm / 256);
 }
 
 /* ---------- elements d'interface ---------- */
@@ -1704,6 +2127,11 @@ static int screen_title(void)
         setc(10, 14, 36); rect(0, LH - 18, LW, 18);
         setc(255, 190, 40); rect(0, LH - 18, LW, 1);
         gts_c(LW / 2, LH - 13, 1, "CREATED BY OTNIEL ZEITOUN - OZ STUDIO", 255, 215, 70);
+        if (t < 150) {                                           /* etat de la sauvegarde */
+            if (save_state == SV_LOADED) gts_c(LW / 2, LH - 30, 1, "SAVE LOADED", 130, 240, 150);
+            else if (save_state == SV_BADFILE) gts_c(LW / 2, LH - 30, 1, "SAVE UNREADABLE - NEW GAME", 255, 130, 120);
+            else gts_c(LW / 2, LH - 30, 1, "NEW GAME", 190, 205, 245);
+        }
         rb->lcd_update();
         a = uact(HZ / 25);
         if (a == U_OK) return 1;
@@ -1759,7 +2187,7 @@ static void screen_credits(void)
     set_logical(); uact_reset();
     for (;;) {
         gt++; t++; ugx += 1;
-        ui_scene(&MP[3], LH * 92 / 100);
+        ui_scene(&MP[map_of_kind(K_MOON)], LH * 92 / 100);
         sc = (t * 3 / 2) % (n * 26 + LH);
         for (i = 0; i < n; i++) {
             y = LH + 10 - sc + i * 26;
@@ -1828,7 +2256,8 @@ static int learn_screen(const char *name)
         ui_header("CONTROLS", -1);
         rb->lcd_update();
         ev = rb->button_get(false);
-        if (ev != BUTTON_NONE && !(ev & BUTTON_REL)) {
+        if (ev != BUTTON_NONE && (ev & 0x80000000)) rb->default_event_handler(ev);       /* evenement systeme */
+        else if (ev != BUTTON_NONE && !(ev & BUTTON_REL)) {
             code = ev & ~(BUTTON_REPEAT | BUTTON_REL);
             if (code) break;
         }
@@ -1913,6 +2342,10 @@ static int ach_test(int i)
     case 13: return sv.tot_wheel >= 10;
     case 14: return sv.best_air >= 250;
     case 15: return sv.ending;
+    case 16: return popcnt(sv.own_veh) >= 6;
+    case 17: { int n = 0; for (j = 0; j < NM; j++) if (sv.best[j] >= 500) n++; return n >= 5; }
+    case 18: return sv.best_bounce >= 5;
+    case 19: return sv.best_flips >= 4;
     }
     return 0;
 }
@@ -2046,17 +2479,17 @@ static void screen_upgrades(void)
 static void stat_bar(int x, int y, int w, const char *name, int pct)
 {
     static const int ca[3] = { 120, 240, 130 }, cb[3] = { 60, 170, 90 };
-    int bw = w - 70;
+    int bw = w - 80;
     gts(x, y, 2, name, 190, 205, 245);
-    setc(8, 12, 34); rrect(x + 68, y + 1, bw, 12, 5);
+    setc(8, 12, 34); rrect(x + 78, y + 1, bw, 12, 5);
     pct = clampi(pct, 4, 100);
-    vgrad(x + 70, y + 3, (bw - 4) * pct / 100, 8, ca, cb, 4);
+    vgrad(x + 80, y + 3, (bw - 4) * pct / 100, 8, ca, cb, 4);
 }
 
 static void screen_garage(void)
 {
-    int pv = sv.veh, a, t = 0, land, cx, cy, cw, ch, sx, sy, sw, bx, by, bw, owned, k, fy;
-    int cost;
+    int pv = sv.veh, a, t = 0, land, cx, cy, cw, ch, sx, sy, sw, bx, by, bw, owned, k, fy, bob;
+    int cost = 0;
     char b[32];
     const struct veh *v;
     const struct map *m = &MP[sv.map];
@@ -2066,7 +2499,7 @@ static void screen_garage(void)
         v = &VH[pv];
         land = LW > LH;
         ui_scene(m, LH * 90 / 100);
-        cx = 8; cy = 38; cw = land ? 150 : LW - 16; ch = land ? 124 : 114;
+        cx = 8; cy = 38; cw = land ? 150 : LW - 16; ch = land ? 124 : 100;
         setc(255, 190, 40); rrect(cx - 2, cy - 2, cw + 4, ch + 4, 10);
         vgrad(cx, cy, cw, ch - 22, m->sk1, m->sk2, 8);
         setcv(m->top);  rect(cx, cy + ch - 22, cw, 4);
@@ -2074,27 +2507,31 @@ static void screen_garage(void)
         CLY0 = cy; CLY1 = cy + ch;
         fy = cy + ch - 22;
         for (k = 0; k < 2; k++) WANG[k] = (WANG[k] + 900) & 0xFFFF;
-        draw_car(pv, cx + cw / 2 - v->bl, fy - v->wr * 2 + 1 - (tri(t * 8, 256) > 200 ? 1 : 0),
-                 cx + cw / 2 + v->bl, fy - v->wr * 2 + 1, 2, 1);
+        bob = SIN64[(t * 4) & 63] * 3 / 256;                    /* la caisse oscille sur ses ressorts */
+        draw_car(pv, cx + cw / 2 - v->bl, fy - v->wr * 2 + 1,
+                 cx + cw / 2 + v->bl, fy - v->wr * 2 + 1, 2, 1, bob, -bob);
         CLY0 = 0; CLY1 = LH;
         gts(cx + 8, cy + 6, 2, v->name, 255, 255, 255);
+        rb->snprintf(b, sizeof(b), "%d/%d", pv + 1, NV);
+        gts_r(cx + cw - 8, cy + 6, 1, b, 190, 205, 245);
         owned = (sv.own_veh & (1 << pv)) != 0;
         if (pv == sv.veh) gts(cx + 8, cy + 24, 1, "READY", 120, 240, 140);
         else if (!owned)  gts(cx + 8, cy + 24, 1, "LOCKED", 250, 110, 100);
         /* statistiques */
-        sx = land ? 166 : 8; sy = land ? 38 : cy + ch + 10; sw = land ? LW - 174 : LW - 16;
-        panel(sx, sy, sw, 4 * 22 + 12);
-        stat_bar(sx + 8, sy + 8,  sw - 16, "SPEED", (v->vmax * 256 + 64 * sv.up[pv][0]) * 100 / (8 * 256));
-        stat_bar(sx + 8, sy + 30, sw - 16, "POWER", (v->eng + 6 * sv.up[pv][0] - 20) * 100 / 40);
-        stat_bar(sx + 8, sy + 52, sw - 16, "FUEL",  (v->fuel + 25 * sv.up[pv][2]) * 100 / 260);
-        stat_bar(sx + 8, sy + 74, sw - 16, "AIR",   (v->air * 3 + 3 * sv.up[pv][3]) * 100 / 36);
+        sx = land ? 166 : 8; sy = land ? 38 : cy + ch + 8; sw = land ? LW - 174 : LW - 16;
+        panel(sx, sy, sw, 5 * 20 + 10);
+        stat_bar(sx + 8, sy + 6,   sw - 16, "SPEED",  (v->vmax * 256 + 64 * sv.up[pv][0]) * 100 / (9 * 256));
+        stat_bar(sx + 8, sy + 26,  sw - 16, "POWER",  (v->eng + 6 * sv.up[pv][0] - 20) * 100 / 44);
+        stat_bar(sx + 8, sy + 46,  sw - 16, "FUEL",   (v->fuel + 25 * sv.up[pv][2]) * 100 / 260);
+        stat_bar(sx + 8, sy + 66,  sw - 16, "AIR",    (v->air * 4 + 4 * sv.up[pv][3]) * 100 / 44);
+        stat_bar(sx + 8, sy + 86,  sw - 16, "SPRING", v->spr);
         /* bouton d'action */
         bx = land ? 166 : 8; bw = land ? LW - 174 : LW - 16;
-        by = land ? sy + 4 * 22 + 24 : sy + 4 * 22 + 24;
+        by = sy + 5 * 20 + 18;
         cost = v->price;
-        if (owned) { rb->snprintf(b, sizeof(b), pv == sv.veh ? "SELECTED" : "OK: SELECT"); ui_button(bx, by, bw, 28, b, 1, pv == sv.veh ? 1 : 0); }
-        else if (sv.coins >= cost) { rb->snprintf(b, sizeof(b), "OK: BUY %d", cost); ui_button(bx, by, bw, 28, b, 1, 0); }
-        else { rb->snprintf(b, sizeof(b), "NEED %d", cost); ui_button(bx, by, bw, 28, b, 0, 2); }
+        if (owned) { rb->snprintf(b, sizeof(b), pv == sv.veh ? "SELECTED" : "OK: SELECT"); ui_button(bx, by, bw, 26, b, 1, pv == sv.veh ? 1 : 0); }
+        else if (sv.coins >= cost) { rb->snprintf(b, sizeof(b), "OK: BUY %d", cost); ui_button(bx, by, bw, 26, b, 1, 0); }
+        else { rb->snprintf(b, sizeof(b), "NEED %d", cost); ui_button(bx, by, bw, 26, b, 0, 2); }
         ui_header("GARAGE", sv.coins);
         ui_footer("UP DOWN BROWSE   OK   BACK");
         rb->lcd_update();
@@ -2119,7 +2556,7 @@ static void screen_maps(void)
     int pm = sv.map, a, land, gy, py, ph, k, owned, cost, t = 0, bw;
     char b[32];
     const struct map *m;
-    const char *tag[NM] = { "EASY START", "HOT SAND", "SLIPPERY ICE", "LOW GRAVITY", "HARD HILLS" };
+    const char *tag[NM] = { "EASY START", "SANDY SHORE", "HOT SAND", "MUDDY RAIN", "SLIPPERY ICE", "NEON NIGHT", "RED DUST", "LOW GRAVITY", "STICKY SWEETS", "HARD HILLS" };
     set_logical(); uact_reset();
     for (;;) {
         gt++; t++; ugx += 2;
@@ -2191,18 +2628,27 @@ static int confirm_erase(void)
     }
 }
 
+static void save_text(char *out, int n)
+{
+    if (save_ok) rb->snprintf(out, n, "%s", save_where == 2 ? "OK ROOT" : "OK");
+    else         rb->snprintf(out, n, "ERR %d", save_err);
+}
+
 static void screen_settings(void)
 {
     int sel = 0, r;
+    char b[20];
     for (;;) {
         rb->snprintf(MI[0].t, 28, "VIEW");      rb->snprintf(MI[0].r, 20, "%s", ONAME[sv.orient]); MI[0].rc = 1;
         rb->snprintf(MI[1].t, 28, "GRAPHICS");  rb->snprintf(MI[1].r, 20, "%s", GNAME[sv.gfx]);     MI[1].rc = 1;
         rb->snprintf(MI[2].t, 28, "ASSIST");    rb->snprintf(MI[2].r, 20, "%s", ANAME[sv.assist]);  MI[2].rc = 1;
         rb->snprintf(MI[3].t, 28, "POPUPS");    rb->snprintf(MI[3].r, 20, "%s", sv.popups ? "ON" : "OFF"); MI[3].rc = 1;
         rb->snprintf(MI[4].t, 28, "CONTROLS");  rb->snprintf(MI[4].r, 20, ">"); MI[4].rc = 0;
-        rb->snprintf(MI[5].t, 28, "ERASE SAVE"); rb->snprintf(MI[5].r, 20, ">"); MI[5].rc = 3;
+        save_text(b, sizeof(b));
+        rb->snprintf(MI[5].t, 28, "SAVE NOW");  rb->snprintf(MI[5].r, 20, "%s", b); MI[5].rc = save_ok ? 2 : 3;
+        rb->snprintf(MI[6].t, 28, "ERASE SAVE"); rb->snprintf(MI[6].r, 20, ">"); MI[6].rc = 3;
         rb->snprintf(ui_ttl, sizeof(ui_ttl), "SETTINGS"); ui_coins = -1;
-        r = menu_list(6, sel, cb_text, 28, 38, scene_plain);
+        r = menu_list(7, sel, cb_text, 28, 38, scene_plain);
         if (r < 0) return;
         sel = r;
         if (r == 0) { sv.orient = (sv.orient + 1) % 3; set_logical(); }
@@ -2210,7 +2656,8 @@ static void screen_settings(void)
         else if (r == 2) sv.assist = (sv.assist + 1) % 3;
         else if (r == 3) sv.popups = !sv.popups;
         else if (r == 4) screen_controls();
-        else if (r == 5) { if (confirm_erase()) { int o = sv.orient; defaults(); sv.orient = o; } }
+        else if (r == 5) { save_cfg(); toast(save_ok ? "SAVED!" : "SAVE FAILED!"); }
+        else if (r == 6) { if (confirm_erase()) { int o = sv.orient; defaults(); sv.orient = o; } }
         save_cfg();
     }
 }
@@ -2248,6 +2695,7 @@ static void commit_run(void)
     if (res_newbest) sv.best[sv.map] = dist;
     if (run_bestair > sv.best_air) sv.best_air = run_bestair;
     if (run_maxflip > sv.best_flips) sv.best_flips = run_maxflip;
+    if (run_bounces > sv.best_bounce) sv.best_bounce = run_bounces;
     check_achievements();
     save_cfg();
 }
@@ -2275,7 +2723,7 @@ static void draw_results(int t, int sel)
     w = tw(b, 4) + 10 + tw("M", 2);
     gts(cx - w / 2, y + 52, 4, b, 255, 255, 255);
     gts(cx - w / 2 + tw(b, 4) + 10, y + 66, 2, "M", 255, 210, 80);
-    st = res_dist >= 1000 ? 3 : (res_dist >= 600 ? 2 : (res_dist >= 250 ? 1 : 0));
+    st = res_dist >= STAR_D[2] ? 3 : (res_dist >= STAR_D[1] ? 2 : (res_dist >= STAR_D[0] ? 1 : 0));
     for (k = 0; k < 3; k++) {
         rad = 13 * imin(imax(t - (26 + k * 8), 0), 6) / 6;
         if (rad < 3 && k < st) continue;
@@ -2406,7 +2854,8 @@ static int play(void)
     for (i = 0; i < 90; i++) gen_next();
     for (i = 0; i < 32; i++) taken[i] = -1;
     ntaken = 0; run_pick = run_trick = run_ms = 0;
-    run_back = run_front = run_wheel = run_maxflip = run_bestair = ms_i = 0;
+    run_back = run_front = run_wheel = run_maxflip = run_bestair = ms_i = run_bounces = 0;
+    for (i = 0; i < 2; i++) { SPZ[i] = 0; SPV[i] = 0; PVX[i] = 0; PVY[i] = 0; }
     pdx = pdy = airfr = airang = flipc = whfr = whdone = 0;
     nqn = 0; nqt = 0; paused = 0; res_reason = 0; ntro_new = 0;
     parts_clear();
@@ -2416,6 +2865,7 @@ static int play(void)
         PX[i] = X[i]; PY[i] = Y[i]; CON[i] = 1; WANG[i] = 0; WSPIN[i] = 0;
     }
     fuel = fmaxv; maxpx = 100;
+    save_cfg();                                          /* on garde tout avant de partir */
     camx = 100 - LW / 3;
     camy = (Y[0] >> FP) - LH * 55 / 100;
     last = *rb->current_tick;
@@ -2454,6 +2904,7 @@ static int play(void)
             tricks_update();
             fuel -= gas ? 10 : 2;
             if (fuel < 0) fuel = 0;
+            if (fuel > 0) nofuel = 0;
             pickups();
             vx = X[0] - PX[0];
             if (sv.gfx) {                                        /* poussiere et fumee */
@@ -2497,7 +2948,6 @@ static int play(void)
 
     commit_run();
     res = results_screen();
-    check_ending();
     return res;
 }
 
@@ -2530,7 +2980,7 @@ static void do_play(void)
         if (!controls_ok()) return;
     }
     if (!sv.seen) { sv.seen = 1; save_cfg(); screen_help(); }
-    while (r == R_RETRY) r = play();
+    while (r == R_RETRY) { r = play(); check_ending(); }
     if (r == R_GARAGE) screen_garage();
 }
 
