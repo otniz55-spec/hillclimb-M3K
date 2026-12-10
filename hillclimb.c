@@ -121,7 +121,9 @@ struct save {
     int best[NM];
     int stars[NM];
     int tot_dist, tot_back, tot_front, tot_wheel, tot_coins, runs, best_air, best_flips, best_bounce;
+    int showfps, autogfx;                 /* ajoutes apres coup : toujours a la fin */
 };
+#define SAVE_OLD_SIZE 392              /* taille de la version precedente (compatibilite) */
 static struct save sv;
 
 #define ISDOWN(h, c) ((c) != 0 && ((h) & (c)) == (c))
@@ -137,6 +139,7 @@ static void defaults(void)
     for (i = 0; i < NM; i++) { sv.best[i] = 0; sv.stars[i] = 0; }
     sv.tot_dist = sv.tot_back = sv.tot_front = sv.tot_wheel = 0;
     sv.tot_coins = sv.runs = sv.best_air = sv.best_flips = sv.best_bounce = 0;
+    sv.showfps = 0; sv.autogfx = 1;
 }
 
 /* Sauvegarde robuste : on ecrit, on RELIT et on compare ; si ca echoue on essaie la racine. */
@@ -147,6 +150,18 @@ static int save_ok;          /* 1 si la derniere ecriture a ete verifiee */
 static int save_where;       /* 0 aucun, 1 /.rockbox, 2 racine */
 static int save_err;         /* dernier code d'erreur (0 = aucune) */
 static struct save sv_tmp;
+
+static void bzero_(void *dst, int n)
+{
+    volatile unsigned char *d = (volatile unsigned char *)dst;
+    while (n-- > 0) *d++ = 0;
+}
+static void bcopy_(void *dst, const void *src, int n)
+{
+    volatile unsigned char *d = (volatile unsigned char *)dst;
+    const volatile unsigned char *s = (const volatile unsigned char *)src;
+    while (n-- > 0) *d++ = *s++;
+}
 
 static int same_bytes(const void *a, const void *b, int n)
 {
@@ -195,10 +210,12 @@ static int read_file(const char *path)
     int fd, n;
     fd = rb->open(path, O_RDONLY);
     if (fd < 0) return 0;                                /* pas de fichier */
+    bzero_(&sv_tmp, (int)sizeof(sv_tmp));
     n = (int)rb->read(fd, &sv_tmp, sizeof(sv_tmp));
     rb->close(fd);
-    if (n != (int)sizeof(sv_tmp) || !valid_save(&sv_tmp)) return -1;
-    rb->memcpy(&sv, &sv_tmp, sizeof(sv));          /* pas de copie de structure : evite memcpy implicite */
+    if (n < SAVE_OLD_SIZE || n > (int)sizeof(sv_tmp) || !valid_save(&sv_tmp)) return -1;
+    if (n < (int)sizeof(sv_tmp)) { sv_tmp.showfps = 0; sv_tmp.autogfx = 1; }    /* ancienne sauvegarde : valeurs par defaut */
+    bcopy_(&sv, &sv_tmp, (int)sizeof(sv));
     return 1;
 }
 
@@ -311,8 +328,17 @@ static void setc(int r, int g, int b)
 }
 static void setcv(const int *c) { setc(c[0], c[1], c[2]); }
 
+static int ZS = 256, ZX, ZY;       /* zoom de camera (8.8) autour du pivot (ZX,ZY) : 256 = pas de zoom */
+
 static void rect(int x, int y, int w, int h)
 {
+    if (ZS != 256) {
+        int x0 = ZX + (((x - ZX) * ZS) >> 8), x1 = ZX + (((x + w - ZX) * ZS) >> 8);
+        int y0 = ZY + (((y - ZY) * ZS) >> 8), y1 = ZY + (((y + h - ZY) * ZS) >> 8);
+        if (x1 <= x0) x1 = x0 + 1;
+        if (y1 <= y0) y1 = y0 + 1;
+        x = x0; y = y0; w = x1 - x0; h = y1 - y0;
+    }
     if (x < 0) { w += x; x = 0; }
     if (y < CLY0) { h -= CLY0 - y; y = CLY0; }
     if (x + w > LW) w = LW - x;
@@ -421,7 +447,7 @@ static void fpoly(const int *px, const int *py, int n)
     int xs[12];
     if (n < 3 || n > 12) return;
     for (i = 0; i < n; i++) { miny = imin(miny, py[i]); maxy = imax(maxy, py[i]); }
-    miny = imax(miny, 0); maxy = imin(maxy, LH - 1);
+    miny = imax(miny, -500); maxy = imin(maxy, LH + 500);    /* le vrai decoupage se fait dans rect() (zoom) */
     for (y = miny; y <= maxy; y++) {
         nx = 0;
         for (i = 0; i < n; i++) {
@@ -667,6 +693,7 @@ static int WANG[2], WSPIN[2];
 static int SPZ[2], SPV[2], PVX[2], PVY[2];       /* ressorts de caisse (1/256 px) et vitesses precedentes */
 static int run_bounces;
 static int fuel, maxpx, camx, camy, paused;
+static int camz = 256, camlead, shake;           /* zoom de camera (8.8), avance de camera, tremblement */
 static unsigned seedh;
 static int taken[32], ntaken;
 
@@ -756,6 +783,7 @@ static void collide(void)
                 PY[k] = Y[k] - nv;
                 if (vn > 2 * ONE) {
                     run_bounces++;
+                    shake = clampi(vn / ONE, 2, 6);          /* l'ecran tremble aux gros impacts */
                     if (sv.gfx) spawn(X[k] >> FP, (Y[k] >> FP) + WRv, -(vx >> 6), -2, 10, 210, 205, 190, 3);
                 }
             } else if (vn > 0) PY[k] = Y[k] - vt;               /* pose sans rebond */
@@ -1224,43 +1252,48 @@ static void backdrop(const struct map *m)
 /* ------------------------------------------------------------------ */
 /*  Terrain + decors poses sur le sol                                  */
 /* ------------------------------------------------------------------ */
+static int CZX, CZY;                    /* pivot du zoom = position de la voiture a l'ecran */
+
 static void draw_terrain(const struct map *m)
 {
-    int kind = m->kind, step = sv.gfx == 2 ? 2 : (sv.gfx == 1 ? 3 : 4);
-    int sx, wx, g, d2, h, blade;
+    int kind = m->kind, step = sv.gfx == 2 ? 2 : (sv.gfx == 1 ? 3 : 4), z = camz;
+    int sx, wx, gy, g, d2, h, blade, t4, t26, ty;
+    t4 = imax(2, (4 * z) >> 8); t26 = (26 * z) >> 8;
     for (sx = 0; sx < LW; sx += step) {
-        wx = camx + sx;
-        g = (ground_at(wx << FP, 0) >> FP) - camy;
+        wx = camx + CZX + ((sx - CZX) * 256) / z;               /* colonne d'ecran -> position du monde */
+        gy = (ground_at(imax(wx, 0) << FP, 0) >> FP) - camy;    /* a gauche du depart : terrain plat */
+        g = CZY + (((gy - CZY) * z) >> 8);                      /* ... et hauteur zoomee */
         if (g >= LH) continue;
         if (g < 0) g = 0;
-        setcv(m->dirt);  rect(sx, g + 4, step, LH - g - 4);
-        d2 = g + 26;
+        setcv(m->dirt);  rect(sx, g + t4, step, LH - g - t4);
+        d2 = g + t26;
         if (d2 < LH) { setcv(m->dirt2); rect(sx, d2, step, LH - d2); }
         if (sv.gfx == 2) {
             h = (int)hsh((unsigned)(wx >> 2) + 77u);
-            if ((h & 15) == 0) {                              /* cailloux / veines / pepites */
+            ty = g + ((8 + ((h >> 8) & 15)) * z >> 8);
+            if ((h & 15) == 0) {                                /* cailloux / veines / pepites */
                 if (kind == K_CANDY) { if ((h >> 4) & 1) setc(250, 250, 250); else setc(120, 66, 34); }
                 else setc(m->dirt[0] + 28, m->dirt[1] + 28, m->dirt[2] + 28);
-                rect(sx, g + 8 + ((h >> 8) & 15), 3, 2);
+                rect(sx, ty, 3, 2);
             }
-            if (kind == K_VOLCANO && (h & 31) == 5) {         /* fissures de lave */
+            if (kind == K_VOLCANO && (h & 31) == 5) {           /* fissures de lave */
                 setc(255, 120 + ((gt >> 2) & 3) * 20, 30);
-                rect(sx, g + 6 + ((h >> 8) & 7), 6, 2);
+                rect(sx, g + ((6 + ((h >> 8) & 7)) * z >> 8), 6, 2);
             }
-            if (kind == K_CITY && (h & 63) == 9) {            /* conduites / neons enterres */
+            if (kind == K_CITY && (h & 63) == 9) {              /* conduites / neons enterres */
                 if ((gt >> 3) & 1) setc(255, 70, 190); else setc(80, 240, 255);
-                rect(sx, g + 10 + ((h >> 8) & 7), 8, 1);
+                rect(sx, g + ((10 + ((h >> 8) & 7)) * z >> 8), 8, 1);
             }
         }
-        setcv(m->top);   rect(sx, g, step, 4);
+        setcv(m->top);   rect(sx, g, step, t4);
         setc(m->top[0] + 28, m->top[1] + 28, m->top[2] + 28);
         rect(sx, g, step, 1);
         if (kind == K_CITY && ((wx >> 3) & 7) < 3) { setc(240, 200, 40); rect(sx, g + 1, step, 1); }   /* ligne jaune */
-        if (kind == K_CANDY) { setc(255, 130, 180); rect(sx, g + 3, step, 1); }                        /* glacage */
+        if (kind == K_CANDY) { setc(255, 130, 180); rect(sx, g + t4 - 1, step, 1); }                   /* glacage */
         blade = (kind == K_MEADOW || kind == K_JUNGLE || kind == K_DESERT || kind == K_ARCTIC);
         if (sv.gfx == 2 && blade && (hsh((unsigned)wx) & 7) == 0) {   /* brins d'herbe */
             setc(m->top[0] - 30, m->top[1] - 20, m->top[2] - 30);
-            rect(sx, g - 2, 1, 2);
+            rect(sx, g - ((2 * z) >> 8) - 1, 1, imax(1, (2 * z) >> 8));
         }
     }
 }
@@ -1469,8 +1502,8 @@ static void milestones(const struct map *m)
     int k, k0, k1, wx, sx, gy;
     char b[16];
     (void)m;
-    k0 = imax(1, (camx - 140) / 2000);
-    k1 = (camx + LW - 60) / 2000;
+    k0 = imax(1, (camx - 140 - LW / 2) / 2000);
+    k1 = (camx + LW * 2) / 2000;
     for (k = k0; k <= k1; k++) {
         wx = 100 + k * 2000;
         sx = wx - camx;
@@ -1816,13 +1849,20 @@ static void draw_frame(int gas_on, int speed_pct)
     int i, i0, i1, wx, wy, sx, k, x0, y0;
     long a;
 
+    int wl, wr, sy2;
+    CZX = (X[0] >> FP) - camx; CZY = ((Y[0] + Y[1]) / 2 >> FP) - camy;
+    wl = camx + CZX + ((0 - CZX) * 256) / camz;                /* plage de monde visible, avec le zoom */
+    wr = camx + CZX + ((LW - CZX) * 256) / camz;
+
+    ZS = 256;
     bgx = camx; bgy = camy; hz_ovr = 0;
     backdrop(m);
     draw_terrain(m);
+    ZS = camz; ZX = CZX; ZY = CZY;                              /* tout ce qui suit est dans le monde : zoome */
     milestones(m);
 
-    i0 = camx / TSTEP - 3; if (i0 < 0) i0 = 0;
-    i1 = (camx + LW) / TSTEP + 3;
+    i0 = wl / TSTEP - 3; if (i0 < 0) i0 = 0;
+    i1 = wr / TSTEP + 3;
     for (i = i0; i <= i1; i++) {
         wx = i * TSTEP;
         if (i > 14 && sv.gfx >= 1 && (hsh((unsigned)i * 31u + 5u) % 9) == 0 && !is_coin(i) && !is_fuel(i)) {
@@ -1852,6 +1892,14 @@ static void draw_frame(int gas_on, int speed_pct)
 
     draw_car(sv.veh, (X[0] >> FP) - camx, (Y[0] >> FP) - camy,
              (X[1] >> FP) - camx, (Y[1] >> FP) - camy, 1, gas_on && fuel > 0, SPZ[0] >> 8, SPZ[1] >> 8);
+    ZS = 256;                                                  /* interface : jamais zoomee */
+    if (sv.gfx >= 1 && speed_pct > 55) {                       /* traits de vitesse */
+        for (k = 0; k < (speed_pct - 50) / 8; k++) {
+            sy2 = (k & 1) ? LH * 12 / 100 + (k * 37) % (LH * 14 / 100) : LH * 76 / 100 + (k * 41) % (LH * 14 / 100);
+            x0 = LW - (gt * (14 + (k % 3) * 5) + k * 61) % (LW + 80);
+            setc(255, 255, 255); rect(x0, sy2, 16 + (k % 3) * 8, 1);
+        }
+    }
     draw_hud(gas_on, speed_pct);
     draw_banner();
 }
@@ -2641,23 +2689,27 @@ static void screen_settings(void)
     for (;;) {
         rb->snprintf(MI[0].t, 28, "VIEW");      rb->snprintf(MI[0].r, 20, "%s", ONAME[sv.orient]); MI[0].rc = 1;
         rb->snprintf(MI[1].t, 28, "GRAPHICS");  rb->snprintf(MI[1].r, 20, "%s", GNAME[sv.gfx]);     MI[1].rc = 1;
-        rb->snprintf(MI[2].t, 28, "ASSIST");    rb->snprintf(MI[2].r, 20, "%s", ANAME[sv.assist]);  MI[2].rc = 1;
-        rb->snprintf(MI[3].t, 28, "POPUPS");    rb->snprintf(MI[3].r, 20, "%s", sv.popups ? "ON" : "OFF"); MI[3].rc = 1;
-        rb->snprintf(MI[4].t, 28, "CONTROLS");  rb->snprintf(MI[4].r, 20, ">"); MI[4].rc = 0;
+        rb->snprintf(MI[2].t, 28, "AUTO GFX");  rb->snprintf(MI[2].r, 20, "%s", sv.autogfx ? "ON" : "OFF"); MI[2].rc = 1;
+        rb->snprintf(MI[3].t, 28, "ASSIST");    rb->snprintf(MI[3].r, 20, "%s", ANAME[sv.assist]);  MI[3].rc = 1;
+        rb->snprintf(MI[4].t, 28, "POPUPS");    rb->snprintf(MI[4].r, 20, "%s", sv.popups ? "ON" : "OFF"); MI[4].rc = 1;
+        rb->snprintf(MI[5].t, 28, "SHOW FPS");  rb->snprintf(MI[5].r, 20, "%s", sv.showfps ? "ON" : "OFF"); MI[5].rc = 1;
+        rb->snprintf(MI[6].t, 28, "CONTROLS");  rb->snprintf(MI[6].r, 20, ">"); MI[6].rc = 0;
         save_text(b, sizeof(b));
-        rb->snprintf(MI[5].t, 28, "SAVE NOW");  rb->snprintf(MI[5].r, 20, "%s", b); MI[5].rc = save_ok ? 2 : 3;
-        rb->snprintf(MI[6].t, 28, "ERASE SAVE"); rb->snprintf(MI[6].r, 20, ">"); MI[6].rc = 3;
+        rb->snprintf(MI[7].t, 28, "SAVE NOW");  rb->snprintf(MI[7].r, 20, "%s", b); MI[7].rc = save_ok ? 2 : 3;
+        rb->snprintf(MI[8].t, 28, "ERASE SAVE"); rb->snprintf(MI[8].r, 20, ">"); MI[8].rc = 3;
         rb->snprintf(ui_ttl, sizeof(ui_ttl), "SETTINGS"); ui_coins = -1;
-        r = menu_list(7, sel, cb_text, 28, 38, scene_plain);
+        r = menu_list(9, sel, cb_text, 28, 38, scene_plain);
         if (r < 0) return;
         sel = r;
         if (r == 0) { sv.orient = (sv.orient + 1) % 3; set_logical(); }
         else if (r == 1) sv.gfx = (sv.gfx + 1) % 3;
-        else if (r == 2) sv.assist = (sv.assist + 1) % 3;
-        else if (r == 3) sv.popups = !sv.popups;
-        else if (r == 4) screen_controls();
-        else if (r == 5) { save_cfg(); toast(save_ok ? "SAVED!" : "SAVE FAILED!"); }
-        else if (r == 6) { if (confirm_erase()) { int o = sv.orient; defaults(); sv.orient = o; } }
+        else if (r == 2) sv.autogfx = !sv.autogfx;
+        else if (r == 3) sv.assist = (sv.assist + 1) % 3;
+        else if (r == 4) sv.popups = !sv.popups;
+        else if (r == 5) sv.showfps = !sv.showfps;
+        else if (r == 6) screen_controls();
+        else if (r == 7) { save_cfg(); toast(save_ok ? "SAVED!" : "SAVE FAILED!"); }
+        else if (r == 8) { if (confirm_erase()) { int o = sv.orient; defaults(); sv.orient = o; } }
         save_cfg();
     }
 }
@@ -2843,6 +2895,9 @@ static int play(void)
 {
     int i, s, held, gas, brake, lb, lf, pz, rs, ev, tilt, vx, d, steps, target, pc, res;
     int over = 0, overt = 0, stuck = 0, stuck2 = 0, nofuel = 0, intro = 240, pprev = 1, rprev = 1;
+    int ztarget, lead_t, ly, shk, fps_n = 0, fps_val = 0, slow = 0, dz;
+    long fps_t;
+    char fb[16];
     long last, now;
     char b[32];
     const struct map *m = &MP[sv.map];
@@ -2866,9 +2921,10 @@ static int play(void)
     }
     fuel = fmaxv; maxpx = 100;
     save_cfg();                                          /* on garde tout avant de partir */
-    camx = 100 - LW / 3;
+    camx = 100 - LW / 3; camz = 256; camlead = 0; shake = 0;
     camy = (Y[0] >> FP) - LH * 55 / 100;
     last = *rb->current_tick;
+    fps_t = last;
 
     for (;;) {
         while ((ev = rb->button_get(false)) != BUTTON_NONE)
@@ -2883,7 +2939,7 @@ static int play(void)
 
         if (!over && pz && !pprev) {                         /* menu pause */
             res = pause_menu();
-            last = *rb->current_tick;
+            last = *rb->current_tick; fps_t = last; fps_n = 0;
             if (res == 1) { res_reason = 0; commit_run(); return R_RETRY; }
             if (res == 2) { res_reason = 0; commit_run(); return R_MENU; }
         }
@@ -2916,6 +2972,7 @@ static int play(void)
             }
             parts_update();
             nq_tick();
+            if (shake > 0 && (gt % 3) == 0) shake--;
             d = dist_m();
             while (ms_i < NMSTONE && d >= MSTONE[ms_i]) {
                 rb->snprintf(b, sizeof(b), "%d M +%d", MSTONE[ms_i], MSTONE[ms_i] / 20);
@@ -2935,14 +2992,36 @@ static int play(void)
         }
         if (over && overt > 50) break;
 
-        while (tgen < (camx + LW) / TSTEP + 14) gen_next();
-        camx = (X[0] >> FP) - LW / 3;
-        if (camx < 0) camx = 0;
-        target = ((Y[0] + Y[1]) / 2 >> FP) - LH * 55 / 100;
-        camy += (target - camy) / 6;
         pc = clampi(iabs(X[0] - PX[0]) * 100 / VMAX, 0, 100);
+        /* CAMERA : plus on va vite, plus elle RECULE (zoom arriere) et regarde loin devant ; elle revient quand on ralentit */
+        ztarget = 256 - pc * 66 / 100 - ((!CON[0] && !CON[1]) ? 14 : 0);
+        dz = ztarget - camz;
+        camz += dz / 8 + (dz > 0 && dz < 8 ? 1 : (dz < 0 && dz > -8 ? -1 : 0));
+        camz = clampi(camz, 160, 256);
+        lead_t = pc * (LW / 9) / 100;
+        dz = lead_t - camlead;
+        camlead += dz / 10 + (dz > 0 && dz < 10 ? 1 : (dz < 0 && dz > -10 ? -1 : 0));
+        while (tgen < (camx + LW * 2) / TSTEP + 14) gen_next();
+        camx = (X[0] >> FP) - LW / 3 + camlead;
+        if (camx < 0) camx = 0;
+        ly = clampi(((Y[0] - PY[0]) * 6) >> FP, -24, 36);                 /* la camera regarde vers ou on va, en haut ou en bas */
+        target = ((Y[0] + Y[1]) / 2 >> FP) - LH * 55 / 100 + ly;
+        camy += (target - camy) / 6;
+        shk = shake > 0 ? ((gt & 1) ? shake : -shake) : 0;
+        camy += shk;
         draw_frame(gas, pc);
+        camy -= shk;
         draw_intro(over ? 0 : intro);
+        fps_n++;
+        if (*rb->current_tick - fps_t >= HZ) {                           /* images par seconde */
+            fps_val = fps_n; fps_n = 0; fps_t = *rb->current_tick;
+            if (fps_val < 20) slow++; else slow = 0;
+            if (sv.autogfx && slow >= 3 && sv.gfx > 0 && !over) {         /* le lecteur peine : on allege */
+                sv.gfx--; slow = 0;
+                notify("GRAPHICS LOWERED", 3);
+            }
+        }
+        if (sv.showfps) { rb->snprintf(fb, sizeof(fb), "%d FPS", fps_val); gts_r(LW - 6, LH - 30, 1, fb, 255, 255, 255); }
         rb->lcd_update();
     }
 
